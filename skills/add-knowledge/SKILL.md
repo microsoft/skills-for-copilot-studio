@@ -135,7 +135,7 @@ For detailed guidance on how knowledge retrieval works, source selection, conten
 
 ## Limitations
 
-**This skill can create Public Website and SharePoint knowledge sources.**
+**This skill can create Public Website, SharePoint, and Custom API (OnKnowledgeRequested) knowledge sources.**
 
 For other types, inform the user:
 

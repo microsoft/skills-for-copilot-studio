@@ -23,7 +23,7 @@ Modify how a topic gets triggered: **trigger phrases** (`triggerQueries`) and **
    ```
    Glob: <agent-dir>/topics/*.topic.mcs.yml
    ```
-   If `$ARGUMENTS` specifies a topic name, match it. Otherwise, list all topics and ask which one.
+   If `$ARGUMENTS` specifies a topic name, match it. If no topic name is given, or the given name matches no topic file, list all topics and ask which one.
 
 3. **Read the topic file** and identify what to change.
 

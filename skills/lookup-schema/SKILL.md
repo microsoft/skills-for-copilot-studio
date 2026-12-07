@@ -21,6 +21,7 @@ Look up and explain a Copilot Studio YAML schema definition.
    ```bash
    node ${CLAUDE_SKILL_DIR}/../../scripts/schema-lookup.bundle.js search $ARGUMENTS
    ```
+   If the search also returns nothing, tell the user the definition was not found and suggest listing valid values with the `kinds` command.
 
 3. If the definition contains `$ref` references that need resolution, use:
    ```bash

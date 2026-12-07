@@ -17,7 +17,7 @@ Modify agent metadata (`agent.mcs.yml`) or configuration (`settings.mcs.yml`).
    ```
    Glob: **/agent.mcs.yml
    ```
-   NEVER hardcode an agent name. If multiple agents found, ask which one.
+   NEVER hardcode an agent name. If multiple agents found, ask which one. If none found, report that no Copilot Studio agent project was found in the workspace and stop.
 
 2. **Identify what the user wants to change** and read the appropriate file:
    - **Instructions, display name, conversation starters, AI settings** → `agent.mcs.yml`
