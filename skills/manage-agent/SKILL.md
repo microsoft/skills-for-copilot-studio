@@ -272,7 +272,7 @@ All commands output JSON to stdout with a `status` field:
 | LSP request timed out | Binary not responding or wrong protocol version | Check extension version, try updating |
 | device_code_expired | User didn't authenticate in time | Re-run auth, authenticate promptly |
 | ConcurrencyVersionMismatch | Push without fresh row versions | Pull first, then push |
-| Token expired + silent refresh failed | Refresh token expired (~90 days) | Run `auth` command for new device code flow |
+| Token expired + silent refresh failed | Refresh token expired (~90 days) | For push/pull/clone/changes/list-agents, re-run the command — a browser window opens for re-authentication; for the chat/test token, re-run the `auth` command for a new device code flow |
 | Binary missing | Extension installed but binary not present | Reinstall the extension |
 | PvaPublish failed | Insufficient permissions or bot not found | Verify the user has publish permissions and the agent ID is correct |
 | Publish timed out | Publish still in progress after timeout | Increase `--timeout` or check the Copilot Studio UI for status |

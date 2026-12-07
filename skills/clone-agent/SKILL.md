@@ -1,9 +1,9 @@
 ---
+name: clone-agent
 user-invocable: false
 description: Clone a Copilot Studio agent from the cloud. Guides through environment selection, agent selection, and downloads agent YAML files.
-argument-hint: [agent name or environment hint]
+argument-hint: '[agent name or environment hint]'
 allowed-tools: Bash(node *manage-agent.bundle.js *), Read, Glob, Grep
-context: fork
 agent: copilot-studio-manage
 ---
 
@@ -20,56 +20,45 @@ This is a new capability under active development. If the manage-agent script fa
 
 ## Phase 0: Resolve Configuration
 
-Look for existing connection details in this order. Stop at the first source that provides a `tenantId`:
+If the user supplies a Copilot Studio URL, use that target directly; it takes precedence over saved connections. Otherwise, use a saved connection if the user selects one, or ask for a tenant ID.
 
-### 0a. Scan for existing `.mcs/conn.json` files
+Resolve the absolute path to `scripts/manage-agent.bundle.js` from this skill's installed repository root. In the commands below, replace `<manage-agent-bundle-path>` with that path. Do not assume `CLAUDE_SKILL_DIR` exists; if the bundle cannot be located, stop and report the blocker.
 
-Search the filesystem for previously cloned agents — these already have all the connection details:
+### 0a. Check for a Copilot Studio URL
 
-```
-Glob: **/.mcs/conn.json
-```
-
-Also search common project locations:
-
-```
-Glob: /Users/**/projects/**/.mcs/conn.json
-```
-
-Each `conn.json` contains `TenantId`, `EnvironmentId`, `DataverseEndpoint`, `AgentManagementEndpoint`, and `AccountInfo`. Parse any found files and collect unique tenant/environment pairs. If matches are found, present them to the user:
-
-> **Found existing agent connections:**
-> 1. Employee Assistant — Elad's Env (tenant: 8a235459...)
-> 2. IT Agent — Contoso Dev (tenant: efb073bb...)
->
-> Use one of these, or enter a different tenant ID?
-
-If the user picks one → extract `tenantId`, `environmentId`, `environmentUrl`, `agentMgmtUrl` and **skip to Phase 2** (or Phase 1 if they want a different environment).
-
-### 0b. Check for a Copilot Studio URL
-
-If the user pastes a Copilot Studio URL (e.g. from their browser while viewing the agent), extract environment and agent IDs directly — no need for `list-envs` or `list-agents`.
+If the user provides a Copilot Studio URL (e.g. from their browser while viewing the agent), extract the environment and agent IDs. Do not run `list-envs` or `list-agents` for this path.
 
 Recognised URL formats:
+
 ```
 https://copilotstudio.microsoft.com/environments/<envId>/bots/<agentId>/overview
 https://copilotstudio.preview.microsoft.com/environments/<envId>/bots/<agentId>
 ```
 
-If the user provides a URL like this, you still need a `tenantId` (from a `conn.json` or by asking the user). Then **skip to Phase 3**, passing `--url` instead of `--agent-id` / `--environment-id` / `--environment-url` / `--agent-mgmt-url`:
+The URL does not identify the tenant. Use `tenantId` only if the current conversation context explicitly provides it for the authenticated account the user intends to use. Do not assume session metadata is available or infer a tenant ID from an account name or email address. If no such explicit `tenantId` is present, search for `.mcs/conn.json` files using the search locations in 0b and use `TenantId` only when exactly one file has an `EnvironmentId` equal to the URL's `<envId>`. If neither source yields one unambiguous tenant ID, ask the user for it; do not guess or use a connection for another environment. Then proceed directly to the URL-based clone command in Phase 3, using `--url` and not the individual environment or agent ID flags.
 
-```bash
-node ${CLAUDE_SKILL_DIR}/../../scripts/manage-agent.bundle.js clone \
-  --workspace "." \
-  --tenant-id "<tenantId>" \
-  --url "<copilotStudioUrl>"
+### 0b. Scan for existing `.mcs/conn.json` files
+
+When no URL was supplied, search for previously cloned agents in the current workspace. For the URL route in 0a, use these same search locations only as a fallback to resolve `tenantId`; accept a file only when its `EnvironmentId` exactly matches the URL's `<envId>`. Do not select or use unrelated connections, and do not run `list-envs` or `list-agents` for the URL route.
+
+```
+Glob: **/.mcs/conn.json
 ```
 
-The script will parse the URL to extract the environment ID and agent ID, then resolve the remaining environment details (Dataverse URL, agent management URL) automatically via the BAP API.
+Also search common project locations under the current user's home directory, if available. Do not scan other users' profiles or entire drives:
 
-### 0c. Ask the user
+```
+Windows: C:/Users/<current-user>/projects/**/.mcs/conn.json
+macOS/Linux: ~/projects/**/.mcs/conn.json
+```
 
-If no `conn.json` found (or user wants a different tenant) → ask for their **tenant ID** (required).
+Each `conn.json` contains `TenantId`, `EnvironmentId`, `DataverseEndpoint`, `AgentManagementEndpoint`, and `AccountInfo`. Parse matches and collect unique tenant/environment pairs. For the URL route, use the `TenantId` only if exactly one match has an `EnvironmentId` equal to the URL's `<envId>`; otherwise ask the user for the tenant ID. For the no-URL route, present the matches and ask which connection to use or whether the user wants a different tenant/environment.
+
+For the selected connection, map `TenantId` to `tenantId`, `EnvironmentId` to `environmentId`, `DataverseEndpoint` to `environmentUrl`, and `AgentManagementEndpoint` to `agentMgmtUrl`. Skip Phase 1 and continue to Phase 2. If the user chooses a different environment, continue to Phase 1 instead.
+
+### 0c. Ask for a tenant ID
+
+If no suitable `conn.json` is found, or the user wants a different tenant, ask for their **tenant ID** (required).
 
 No `--client-id` is needed — the script uses VS Code's first-party client ID with interactive browser login automatically.
 
@@ -80,7 +69,7 @@ Tell the user: **"A browser window may open for Microsoft sign-in (tokens are ca
 Run the list-envs command:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/../../scripts/manage-agent.bundle.js list-envs \
+node "<manage-agent-bundle-path>" list-envs \
   --tenant-id "<tenantId>"
 ```
 
@@ -95,8 +84,10 @@ Parse the JSON output. On success (`status: "ok"`), present the environments as 
 
 Ask the user to pick an environment. Extract:
 - `environmentId`
-- `environmentUrl` (the `url` or `dataverseUrl` field)
+- `environmentUrl` from `dataverseUrl`; use `url` only if `dataverseUrl` is absent
 - `agentMgmtUrl` (the `agentManagementUrl` field)
+
+If the user supplied an environment hint and exactly one environment matches it as a case-insensitive substring, ask the user to confirm that match. If zero or multiple environments match, present the full list and ask them to pick.
 
 ## Phase 2: Select Agent
 
@@ -106,10 +97,18 @@ First, ask the user: **"Do you want to list only agents you own, or all agents i
 - If **all agents** → add `--no-owner` flag
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/../../scripts/manage-agent.bundle.js list-agents \
+node "<manage-agent-bundle-path>" list-agents \
+  --tenant-id "<tenantId>" \
+  --environment-url "<environmentUrl>"
+```
+
+To list all agents instead of only those owned by the current user, run the same command with `--no-owner`:
+
+```bash
+node "<manage-agent-bundle-path>" list-agents \
   --tenant-id "<tenantId>" \
   --environment-url "<environmentUrl>" \
-  [--no-owner]
+  --no-owner
 ```
 
 **Timeout: 300000ms (5 minutes)**
@@ -124,12 +123,25 @@ Parse the JSON output. Each agent has `agentId`, `displayName`, and `ownedByCurr
 
 Ask the user to pick an agent. Extract the `agentId`.
 
+If the user supplied an agent-name hint and exactly one agent matches it as a case-insensitive substring, ask the user to confirm that match. If zero or multiple agents match, present the full list and ask them to pick.
+
 ## Phase 3: Clone
 
-Run the clone command. The workspace should be the current directory (`.`). The `--agent-id` is required (from Phase 2):
+Choose the clone command for the route used:
+
+- If the user supplied a Copilot Studio URL in Phase 0a, run the URL-based command. The URL provides the environment and agent IDs, so do not add `--agent-id`, `--environment-id`, `--environment-url`, or `--agent-mgmt-url`:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/../../scripts/manage-agent.bundle.js clone \
+node "<manage-agent-bundle-path>" clone \
+  --workspace "." \
+  --tenant-id "<tenantId>" \
+  --url "<copilotStudioUrl>"
+```
+
+- Otherwise, use the IDs and endpoints selected in Phases 1 and 2. The workspace should be the current directory (`.`):
+
+```bash
+node "<manage-agent-bundle-path>" clone \
   --workspace "." \
   --tenant-id "<tenantId>" \
   --agent-id "<agentId>" \
@@ -141,9 +153,10 @@ node ${CLAUDE_SKILL_DIR}/../../scripts/manage-agent.bundle.js clone \
 **Timeout: 300000ms (5 minutes)**
 
 On success:
-1. Run `Glob: **/agent.mcs.yml` to find and show the cloned agent file
-2. Check that `.mcs/conn.json` was created in the agent directory
-3. Summarize what was cloned and where the files are
+1. Use the output path reported by the clone command to identify the new agent directory.
+2. Locate and show `agent.mcs.yml` only within that directory, even if other matching files exist in the workspace.
+3. Check that `.mcs/conn.json` was created in that directory. If it is missing, report an incomplete clone, show the script output, and do not create the file manually.
+4. Summarize what was cloned and where the files are.
 
 ## Error Handling
 
@@ -151,5 +164,5 @@ On success:
 |-------|-----------|
 | Browser auth fails or times out | Ask user to try again; check that they have access to the tenant |
 | No environments found | Verify tenant ID is correct and user has Power Platform access |
-| No agents found | Verify environment selection; user may need Copilot Studio access |
+| No agents found | If the command was run without `--no-owner`, tell the user no agents are owned by them in this environment and offer to re-run with `--no-owner` to list all agents. If it was already run with `--no-owner`, verify the environment selection; the user may need Copilot Studio access |
 | Clone fails | Check permissions; the user needs maker/admin access to the agent |

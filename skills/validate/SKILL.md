@@ -11,7 +11,7 @@ Validate Copilot Studio agent YAML files using the LanguageServerHost binary's f
 
 ## Instructions
 
-1. **Locate the agent workspace.** Find the directory containing `.mcs/conn.json`. If a specific file was requested, use the workspace that contains it.
+1. **Locate the agent workspace.** Find the directory containing `.mcs/conn.json`. If a specific file was requested, use the workspace that contains it. If no `.mcs/conn.json` is found, ask the user for the connection details (tenant ID, environment ID, environment URL, agent management URL) before running validation.
 
 2. **Run LSP-based validation**:
    ```bash

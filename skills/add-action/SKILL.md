@@ -71,7 +71,7 @@ Use these to help the user understand:
    ```
    Glob: **/actions/*.mcs.yml
    ```
-   If the action file is present, let the user know it was pulled successfully.
+   If the action file is present, let the user know it was pulled successfully. If no new action file is found, ask the user to confirm the action was saved in the Copilot Studio portal and that the pull completed, then check again after they re-pull.
 
 6. **Offer to edit the action** — if the user wants to customize inputs, descriptions, or connection mode:
 

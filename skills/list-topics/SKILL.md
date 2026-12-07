@@ -15,6 +15,7 @@ List all topics in the current agent with their trigger types and details.
    Glob: **/agent.mcs.yml
    ```
    - If multiple agents found, list them and ask which one to inspect.
+   - If none found, report that no Copilot Studio agent project was found in the workspace and stop.
    - NEVER hardcode an agent name or path.
 
 2. Find all topic files in the discovered agent directory:
