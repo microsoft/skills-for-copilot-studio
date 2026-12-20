@@ -78,7 +78,7 @@ function loadCommands(filename, acquireToken, fetch) {
   assert.ok(entrypoint.test(source), "CLI entrypoint must be found");
   vm.runInContext(source.replace(entrypoint, "\n"), context, { filename });
   if (bundled) vm.runInContext("getOrAcquireToken = globalThis.testAcquireToken", context);
-  return vm.runInContext("({ cmdPublish, cmdListAgents, httpGetJson, httpPostJson })", context);
+  return vm.runInContext("({ cmdPublish, cmdListAgents, httpGetJson, httpPostJson, LspClient })", context);
 }
 
 for (const filename of ["scripts/src/manage-agent.js", "scripts/manage-agent.bundle.js"]) {
@@ -163,5 +163,29 @@ for (const filename of ["scripts/src/manage-agent.js", "scripts/manage-agent.bun
     });
     await assert.rejects(commands.httpGetJson("https://org.crm.dynamics.com", "test-token"), /redirect rejected/);
     await assert.rejects(commands.httpPostJson("https://org.crm.dynamics.com", "test-token", null), /redirect rejected/);
+  });
+
+  test(`${filename}: LSP shutdown and exit send no params`, async () => {
+    const commands = loadCommands(filename, async () => assert.fail(), async () => assert.fail());
+    const requests = [];
+    const notifications = [];
+    const client = new commands.LspClient(
+      { binaryPath: "unused", lspOutDir: process.cwd() },
+      process.cwd()
+    );
+    client.running = true;
+    client._connection = {
+      sendRequest(...args) {
+        requests.push(args);
+        return Promise.resolve();
+      },
+      sendNotification(...args) {
+        notifications.push(args);
+      },
+      dispose() {},
+    };
+    await client.stop();
+    assert.deepEqual(requests, [["shutdown"]]);
+    assert.deepEqual(notifications, [["exit"]]);
   });
 }
