@@ -67,9 +67,10 @@ Nested names are supported; absolute paths, traversal, and symlinks escaping the
 selected fixture or mock/script base are rejected. Fixtures and workspaces must
 not be modified concurrently while setup validates and copies them.
 
-The setup hook treats `CLAUDE_ENV_FILE` as a trusted host-provided absolute path.
-It appends shell-literal exports to a regular file (creating it if needed), rejects
-symlink destinations, and skips persistence when the variable is absent.
+The setup hook does not write to `CLAUDE_ENV_FILE`, so it never changes
+`CLAUDE_PLUGIN_ROOT` or `CLAUDE_PLUGIN_DATA` for other plugins. When
+`CLAUDE_PLUGIN_DATA` is not set, bundled scripts fall back to
+`~/.copilot-studio-cli/plugin-paths.json`, which the hook writes at session start.
 
 ## Plugin management
 
