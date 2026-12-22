@@ -4,7 +4,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
-const { shellQuote, persistEnvironment } = require("../hooks/setup-env");
 
 function tempDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "setup-env-"));
@@ -12,66 +11,50 @@ function tempDirectory(t) {
   return directory;
 }
 
-test("shell literals quote every character rather than interpolating shell syntax", () => {
-  assert.equal(shellQuote("a'b"), "'a'\\''b'");
-  assert.equal(shellQuote('$(unexecuted) `unexecuted` "$HOME";\\\n'), '\'$(unexecuted) `unexecuted` "$HOME";\\\n\'');
-  assert.throws(() => shellQuote("a\0b"), /NUL/);
-});
-
-test("environment file appends safely and shell sourcing preserves literal paths", (t) => {
-  const directory = tempDirectory(t);
-  const envFile = path.join(directory, "session.env");
-  fs.writeFileSync(envFile, "export EXISTING=value");
-  const data = "/tmp/data with spaces'and\"$HOME\\suffix\nnext-line";
-  const root = "/tmp/plugin root;literal";
-  persistEnvironment(envFile, data, root);
-  assert.ok(fs.readFileSync(envFile, "utf8").startsWith("export EXISTING=value\n"));
-  const result = spawnSync("/bin/sh", [
-    "-c", '. "$1"; printf "%s\\000%s\\000%s" "$CLAUDE_PLUGIN_DATA" "$CLAUDE_PLUGIN_ROOT" "$EXISTING"',
-    "sh", envFile,
-  ], { encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(result.stdout.split("\0"), [data, root, "value"]);
-});
-
-test("environment file can be created but cannot be relative, a directory, or a symlink", (t) => {
-  const directory = tempDirectory(t);
-  const envFile = path.join(directory, "new.env");
-  persistEnvironment(envFile, "data", "root");
-  assert.ok(fs.statSync(envFile).isFile());
-  assert.throws(() => persistEnvironment("relative.env", "data", "root"), /absolute/);
-  assert.throws(() => persistEnvironment(directory, "data", "root"));
-  const link = path.join(directory, "link.env");
-  fs.symlinkSync(envFile, link);
-  const before = fs.readFileSync(envFile, "utf8");
-  assert.throws(() => persistEnvironment(link, "other", "root"));
-  assert.equal(fs.readFileSync(envFile, "utf8"), before);
-  const missingTarget = path.join(directory, "must-not-create.env");
-  const danglingLink = path.join(directory, "dangling.env");
-  fs.symlinkSync(missingTarget, danglingLink);
-  assert.throws(() => persistEnvironment(danglingLink, "other", "root"));
-  assert.equal(fs.existsSync(missingTarget), false);
-});
-
-test("setup keeps Copilot data fallback, plugin-path registry, and optional persistence", (t) => {
+test("setup writes the plugin-path registry and leaves the session env file alone", (t) => {
   const directory = tempDirectory(t);
   const data = path.join(directory, "plugin data'$HOME");
   fs.mkdirSync(data);
   fs.copyFileSync(path.join(__dirname, "../scripts/native-deps.json"), path.join(data, "package.json"));
+  const registryPath = path.join(directory, ".copilot-studio-cli/plugin-paths.json");
   const envFile = path.join(directory, "session.env");
-  const environment = {
-    ...process.env, HOME: directory, USERPROFILE: directory,
-    CLAUDE_PLUGIN_DATA: "", COPILOT_PLUGIN_DATA: data, CLAUDE_ENV_FILE: envFile,
-  };
-  for (const persist of [true, false]) {
-    const result = spawnSync(process.execPath, [path.join(__dirname, "../hooks/setup.js")], {
-      env: { ...environment, CLAUDE_ENV_FILE: persist ? envFile : "" },
-      encoding: "utf8",
-    });
+  fs.writeFileSync(envFile, "export OTHER_PLUGIN=value\n");
+  const missingEnvFile = path.join(directory, "missing.env");
+  const cases = [
+    { CLAUDE_PLUGIN_DATA: data, COPILOT_PLUGIN_DATA: "", CLAUDE_ENV_FILE: envFile },
+    { CLAUDE_PLUGIN_DATA: data, COPILOT_PLUGIN_DATA: "", CLAUDE_ENV_FILE: missingEnvFile },
+    { CLAUDE_PLUGIN_DATA: "", COPILOT_PLUGIN_DATA: data, CLAUDE_ENV_FILE: envFile },
+    { CLAUDE_PLUGIN_DATA: "", COPILOT_PLUGIN_DATA: data },
+  ];
+  for (const hostEnv of cases) {
+    fs.rmSync(registryPath, { force: true });
+    const env = { ...process.env, HOME: directory, USERPROFILE: directory, ...hostEnv };
+    if (!("CLAUDE_ENV_FILE" in hostEnv)) delete env.CLAUDE_ENV_FILE;
+    const result = spawnSync(process.execPath, [path.join(__dirname, "../hooks/setup.js")], { env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
-    const registry = JSON.parse(fs.readFileSync(path.join(directory, ".copilot-studio-cli/plugin-paths.json"), "utf8"));
+    const registry = JSON.parse(fs.readFileSync(registryPath, "utf8"));
     assert.equal(registry.pluginData, data);
     assert.equal(registry.pluginRoot, path.resolve(__dirname, ".."));
   }
-  assert.equal(fs.readFileSync(envFile, "utf8").split("export CLAUDE_PLUGIN_DATA=").length, 2);
+  assert.equal(fs.readFileSync(envFile, "utf8"), "export OTHER_PLUGIN=value\n");
+  assert.equal(fs.existsSync(missingEnvFile), false);
+});
+
+test("bundled scripts resolve native deps from the registry without CLAUDE_PLUGIN_DATA", (t) => {
+  const directory = tempDirectory(t);
+  const data = path.join(directory, "data");
+  fs.mkdirSync(path.join(data, "node_modules", "registry-probe"), { recursive: true });
+  fs.writeFileSync(path.join(data, "node_modules", "registry-probe", "index.js"), "module.exports = 'from-registry';\n");
+  fs.mkdirSync(path.join(directory, ".copilot-studio-cli"));
+  fs.writeFileSync(path.join(directory, ".copilot-studio-cli", "plugin-paths.json"), JSON.stringify({ pluginData: data }));
+  for (const bundle of ["chat-with-agent", "manage-agent", "eval-api"]) {
+    const source = fs.readFileSync(path.join(__dirname, `../scripts/${bundle}.bundle.js`), "utf8");
+    const banner = source.slice(0, source.indexOf("\n"));
+    const env = { ...process.env, HOME: directory, USERPROFILE: directory };
+    delete env.CLAUDE_PLUGIN_DATA;
+    delete env.NODE_PATH;
+    const result = spawnSync(process.execPath, ["-e", banner + "\nprocess.stdout.write(require('registry-probe'))"], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, `${bundle}: ${result.stderr}`);
+    assert.equal(result.stdout, "from-registry", bundle);
+  }
 });
